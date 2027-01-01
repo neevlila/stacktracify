@@ -1,0 +1,34 @@
+name: Verify unmapped frame regression
+on:
+  push:
+    branches: [ci/verify-unmapped-frames]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  cli:
+    if: github.repository == 'neevlila/stacktracify'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Fetch pinned public contribution without credentials
+        run: |
+          git init -q
+          git fetch --depth=1 https://github.com/neevlila/stacktracify.git 03b8f2a246cf5dd5427b2b4d0fb9a4857f74e370
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "03b8f2a246cf5dd5427b2b4d0fb9a4857f74e370"
+      - name: Install locked dependencies without build scripts
+        run: |
+          node --version
+          corepack yarn install --immutable --mode=skip-build
+      - name: Exercise the CLI and verify the test catches the regression
+        run: |
+          node --test test/unmapped.test.js
+          sed -i '/frameFile?.trim()/d' index.js
+          if node --test test/unmapped.test.js > negative.log 2>&1; then
+            echo "The test missed the regression"
+            exit 1
+          fi
+          grep -F 'ERR_ASSERTION' negative.log
+          grep -F 'middle (bundle.js:2:7)' negative.log
+          git restore index.js
+          git diff --exit-code
